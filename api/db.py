@@ -20,7 +20,9 @@ def initialize_database() -> None:
             """CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY,
                 username TEXT NOT NULL UNIQUE,
-                password_hash TEXT NOT NULL
+                password_hash TEXT NOT NULL,
+                otp_anchor TEXT,
+                otp_remaining INTEGER NOT NULL DEFAULT 0
             )"""
         )
         connection.commit()

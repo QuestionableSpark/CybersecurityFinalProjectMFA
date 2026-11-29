@@ -33,10 +33,10 @@ class OtpRequest(BaseModel):
 @app.post("/api/auth/register", status_code=201)
 def register(request: RegisterRequest):
     try:
-        create_user(request.username, request.password, database_path())
+        secret = create_user(request.username, request.password, database_path())
     except UsernameTaken as exc:
         raise HTTPException(status_code=409, detail="Username already taken") from exc
-    return {"username": request.username}
+    return {"username": request.username, "otp_secret": secret}
 
 @app.post("/api/auth/login")
 def login(request: LoginRequest):
