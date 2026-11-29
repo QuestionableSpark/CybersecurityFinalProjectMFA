@@ -6,10 +6,12 @@ function App() {
   const [page, setPage] = useState<'home' | 'login' | 'register'>('home')
   const [message, setMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [otpSecret, setOtpSecret] = useState('')
 
   function goTo(next: 'home' | 'login' | 'register') {
     setPage(next)
     setMessage('')
+    setOtpSecret('')
   }
   // Added register handler
   async function register(event: FormEvent<HTMLFormElement>)  {
@@ -33,6 +35,8 @@ function App() {
         })
       })
       if (response.status === 201)  {
+        const body = await response.json()
+        setOtpSecret(body.otp_secret)
         setMessage('Account created, please return to log in screen.')
         form.reset()
       } else if (response.status === 409) {
@@ -51,6 +55,7 @@ function App() {
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSubmitting(true)
+
     setMessage('')
     const form = event.currentTarget
     const data = new FormData(form)
@@ -140,6 +145,9 @@ function App() {
               </button>
             </form>
             {message && <p role="status" className="status">{message}</p>}
+            {otpSecret && (
+              <p className="status"><code>{otpSecret}</code></p>
+            )}
           </section>
         ) : (
           <section className="panel login-panel">
