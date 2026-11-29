@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from api.auth import authenticate_password, verify_second_factor, create_user, UsernameTaken
+from api.auth import authenticate_password, verify_second_factor, create_user, InvalidCredentials, UsernameTaken
 from api.db import database_path, initialize_database
 
 
@@ -41,14 +41,16 @@ def register(request: RegisterRequest):
 @app.post("/api/auth/login")
 def login(request: LoginRequest):
     try:
-        return {"challenge_id": authenticate_password(request.username, request.password, database_path())}
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
-
+        challenge_id, remaining = authenticate_password(
+            request.username, request.password, database_path()
+        )
+    except InvalidCredentials as exc:
+        raise HTTPException(status_code=401, detail="Invalid username or password") from exc
+    return {"challenge_id": challenge_id, "otp_remaining": remaining}
 
 @app.post("/api/auth/verify-otp")
 def verify_otp(request: OtpRequest):
     try:
         return {"authenticated": verify_second_factor(request.challenge_id, request.code, database_path())}
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except InvalidCredentials as exc:
+        raise HTTPException(status_code=401, detail="Invalid username or password") from exc

@@ -25,6 +25,14 @@ def initialize_database() -> None:
                 otp_remaining INTEGER NOT NULL DEFAULT 0
             )"""
         )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS challenges (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                expires_at REAL NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
         connection.commit()
 
 

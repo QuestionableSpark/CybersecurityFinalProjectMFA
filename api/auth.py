@@ -1,6 +1,8 @@
 """Authentication steps reserved for the course implementation."""
 
 import sqlite3
+import secrets
+import time
 
 from contextlib import closing
 
@@ -9,18 +11,24 @@ from pathlib import Path
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
-from api.lamport import hash_chain, new_seed
+from api.lamport import hash_chain, new_seed, verify_chain_step
 
 CHAIN_LENGTH = 100
+CHALLENGE_TTL_SECONDS = 300
 
 _hasher = PasswordHasher()
 
 class UsernameTaken(Exception):
     """Raised when new user attempts an already registered username."""
 
+class InvalidCredentials(Exception):
+    """Raised when a username and password pair or a second-factor code is incorrect."""
+
+
+
 # create_user function: Checks if new username is taken, if not stores the password
 # into the database
-def create_user(username: str, password: str, db_path: Path) -> None:
+def create_user(username: str, password: str, db_path: Path) -> str:
     """Hash the password and store a new user: calls UsernameTaken if username taken"""
     password_hash = hash_password(password)
     secret = new_seed()
@@ -50,10 +58,70 @@ def verify_password(stored_hash: str, password: str) -> bool:
     except VerifyMismatchError:
         return False
 
-def authenticate_password(username: str, password: str, db_path: Path) -> str:
-    """Check a salted password hash; return a pending second-factor challenge ID."""
-    raise NotImplementedError("Password authentication is not implemented")
+_DUMMY_HASH = hash_password("not-a-real-password")
+
+
+def authenticate_password(username: str, password: str, db_path: Path) -> tuple[str, int]:
+    with closing(sqlite3.connect(db_path)) as connection:
+        row = connection.execute(
+            "SELECT id, password_hash, otp_remaining FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+        if row is None:
+            verify_password(_DUMMY_HASH, password)
+            raise InvalidCredentials
+
+        user_id, stored_hash, otp_remaining = row
+
+        if not verify_password(stored_hash, password):
+            raise InvalidCredentials
+        
+        challenge_id = secrets.token_urlsafe(32)
+        expires_at = time.time() + CHALLENGE_TTL_SECONDS
+        connection.execute( 
+            "INSERT INTO challenges (id, user_id, expires_at) VALUES (?, ?, ?)",
+            (challenge_id, user_id, expires_at),
+        )
+        connection.commit()
+    return (challenge_id, otp_remaining)
+         
 
 def verify_second_factor(challenge_id: str, code: str, db_path: Path) -> bool:
-    """Validate the selected OTP scheme and consume its challenge."""
-    raise NotImplementedError("Second-factor verification is not implemented")
+    with closing(sqlite3.connect(db_path)) as connection:
+        row = connection.execute(
+            "SELECT c.user_id, c.expires_at, c.used, u.otp_anchor "
+            "FROM challenges c JOIN users u ON u.id = c.user_id "
+            "WHERE c.id = ?",
+            (challenge_id,),
+        ) .fetchone()
+        if row is None:
+            raise InvalidCredentials
+
+        user_id, expires_at, used, otp_anchor = row
+        if otp_anchor is None or used or time.time() > expires_at:
+            raise InvalidCredentials
+
+        cursor = connection.execute(
+            "UPDATE challenges SET used = 1 WHERE id = ? AND used = 0",
+            (challenge_id,),
+        )
+        connection.commit()
+        if cursor.rowcount !=1:
+            raise InvalidCredentials 
+        
+        if not verify_chain_step(code, otp_anchor, 1):
+            raise InvalidCredentials
+
+        new_anchor = bytes.fromhex(code).hex()
+        cursor = connection.execute(
+            "UPDATE users SET otp_anchor = ?, otp_remaining = otp_remaining - 1 "
+            "WHERE id = ? AND otp_anchor = ? AND otp_remaining > 0",
+            (new_anchor, user_id, otp_anchor),
+        )
+        connection.commit()
+        if cursor.rowcount != 1:
+            raise InvalidCredentials
+
+    return True
+
+   
