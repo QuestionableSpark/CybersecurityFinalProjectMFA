@@ -2,3 +2,9 @@ List of Cited Sources
 
 Password Salt+Hash Storage using argon2:
 https://www.boldare.com/blog/how-to-improve-user-password-security-with-argon2/
+
+Lamport Hash-Chain in Python
+https://medium.com/coinmonks/the-lamport-diffie-one-time-signature-scheme-in-python-9066084f1f06
+
+OTP Solutions Paper
+https://www.researchgate.net/publication/373573136_A_Complete_One-Time_Passwords_OTP_Solution_Using_Microservices_A_Theoretical_and_Practical_Approach
