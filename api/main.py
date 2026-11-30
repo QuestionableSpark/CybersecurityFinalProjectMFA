@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Cookie, Response
 from pydantic import BaseModel, Field
 
 from api.auth import authenticate_password, verify_second_factor, create_user, \
-    create_session, get_session_username, InvalidCredentials, UsernameTaken, SESSION_TTL_SECONDS
+    create_session, get_session_username, delete_session, InvalidCredentials, UsernameTaken, SESSION_TTL_SECONDS
 from api.db import database_path, initialize_database
 
 
@@ -69,3 +69,11 @@ def me(session: str | None = Cookie(default=None)):
     if username is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return {"username" : username}
+
+# Adds the delete_session route for logging out
+@app.post("/api/auth/logout")
+def logout(response: Response, session: str | None = Cookie(default=None)):
+    if session:
+        delete_session(session, database_path())
+    response.delete_cookie("session")
+    return {"authenticated": False}

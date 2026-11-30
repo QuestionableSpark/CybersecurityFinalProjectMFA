@@ -45,8 +45,7 @@ def create_user(username: str, password: str, db_path: Path) -> str:
         raise UsernameTaken(username) from exc
     return secret
 
-# TODO: Implement the following functions to support password authentication and second-factor verification.
-# Adding the password hash that will be called when a user is created
+# hash_password function:Adding the password hash that will be called when a user is created
 def hash_password(password: str) -> str:
     """Return a salted hash of the password string and store in user.password_hash."""
     return _hasher.hash(password)
@@ -62,7 +61,14 @@ def verify_password(stored_hash: str, password: str) -> bool:
 
 _DUMMY_HASH = hash_password("not-a-real-password")
 
+# purge_expired function: Small helper to clear up old challenges and sessions
+def purge_expired(connection: sqlite3.Connection)   -> None:
+    """Delete challenges and sessions that have passed their expiry time."""
+    now = time.time()
+    connection.execute("DELETE FROM challenges WHERE expires_at < ?", (now,))
+    connection.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
 
+# authenticate_password function: Verifies the inputted password with hashed database
 def authenticate_password(username: str, password: str, db_path: Path) -> tuple[str, int]:
     with closing(sqlite3.connect(db_path)) as connection:
         row = connection.execute(
@@ -77,6 +83,8 @@ def authenticate_password(username: str, password: str, db_path: Path) -> tuple[
 
         if not verify_password(stored_hash, password):
             raise InvalidCredentials
+
+        purge_expired(connection)
         
         challenge_id = secrets.token_urlsafe(32)
         expires_at = time.time() + CHALLENGE_TTL_SECONDS
@@ -87,7 +95,7 @@ def authenticate_password(username: str, password: str, db_path: Path) -> tuple[
         connection.commit()
     return (challenge_id, otp_remaining)
          
-
+# verify_second_factor function: Verifies the OTP tied to that username.
 def verify_second_factor(challenge_id: str, code: str, db_path: Path) -> int:
     with closing(sqlite3.connect(db_path)) as connection:
         row = connection.execute(
@@ -126,6 +134,7 @@ def verify_second_factor(challenge_id: str, code: str, db_path: Path) -> int:
 
     return user_id
 
+# create_session function: Creates a session and tracks how long its been going, auto signing out after expiring
 def create_session(user_id: int, db_path: Path) -> str:
     token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(token.encode()).hexdigest()
@@ -138,6 +147,7 @@ def create_session(user_id: int, db_path: Path) -> str:
         connection.commit()
     return token
 
+# get_session_username function: Keeps track of signed in user upon page refresh
 def get_session_username(token: str, db_path: Path) -> str | None:
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     with closing(sqlite3.connect(db_path)) as connection:
@@ -152,3 +162,14 @@ def get_session_username(token: str, db_path: Path) -> str | None:
     if time.time() > expires_at:
         return None
     return username
+
+# delete_session function: Allows us to delete the session and re-sign in or register
+def delete_session(token: str, db_path: Path)   -> None:
+    """Delete the session for this token if it exists."""
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    with closing(sqlite3.connect(db_path)) as connection:
+        connection.execute(
+            "DELETE FROM sessions WHERE token_hash = ?",
+            (token_hash,),
+        )
+        connection.commit()
