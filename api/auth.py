@@ -3,6 +3,7 @@
 import sqlite3
 import secrets
 import time
+import hashlib
 
 from contextlib import closing
 
@@ -15,6 +16,7 @@ from api.lamport import hash_chain, new_seed, verify_chain_step
 
 CHAIN_LENGTH = 100
 CHALLENGE_TTL_SECONDS = 300
+SESSION_TTL_SECONDS = 1800
 
 _hasher = PasswordHasher()
 
@@ -86,7 +88,7 @@ def authenticate_password(username: str, password: str, db_path: Path) -> tuple[
     return (challenge_id, otp_remaining)
          
 
-def verify_second_factor(challenge_id: str, code: str, db_path: Path) -> bool:
+def verify_second_factor(challenge_id: str, code: str, db_path: Path) -> int:
     with closing(sqlite3.connect(db_path)) as connection:
         row = connection.execute(
             "SELECT c.user_id, c.expires_at, c.used, u.otp_anchor "
@@ -122,6 +124,31 @@ def verify_second_factor(challenge_id: str, code: str, db_path: Path) -> bool:
         if cursor.rowcount != 1:
             raise InvalidCredentials
 
-    return True
+    return user_id
 
-   
+def create_session(user_id: int, db_path: Path) -> str:
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    expires_at = time.time() + SESSION_TTL_SECONDS
+    with closing(sqlite3.connect(db_path)) as connection:
+        connection.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (token_hash, user_id, expires_at),
+        )
+        connection.commit()
+    return token
+
+def get_session_username(token: str, db_path: Path) -> str | None:
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    with closing(sqlite3.connect(db_path)) as connection:
+        row =connection.execute(
+            "SELECT u.username, s.expires_at FROM sessions s "
+            "JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+    if row is None:
+        return None
+    username, expires_at = row
+    if time.time() > expires_at:
+        return None
+    return username

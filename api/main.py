@@ -2,10 +2,11 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Cookie, Response
 from pydantic import BaseModel, Field
 
-from api.auth import authenticate_password, verify_second_factor, create_user, InvalidCredentials, UsernameTaken
+from api.auth import authenticate_password, verify_second_factor, create_user, \
+    create_session, get_session_username, InvalidCredentials, UsernameTaken, SESSION_TTL_SECONDS
 from api.db import database_path, initialize_database
 
 
@@ -48,9 +49,23 @@ def login(request: LoginRequest):
         raise HTTPException(status_code=401, detail="Invalid username or password") from exc
     return {"challenge_id": challenge_id, "otp_remaining": remaining}
 
+# Updated verify_otp
 @app.post("/api/auth/verify-otp")
-def verify_otp(request: OtpRequest):
+def verify_otp(request: OtpRequest, response: Response):
     try:
-        return {"authenticated": verify_second_factor(request.challenge_id, request.code, database_path())}
+        user_id = verify_second_factor(request.challenge_id, request.code, database_path())
     except InvalidCredentials as exc:
         raise HTTPException(status_code=401, detail="Invalid username or password") from exc
+    token = create_session(user_id, database_path())
+    response.set_cookie(
+        "session", token, httponly=True, samesite="strict", max_age=SESSION_TTL_SECONDS
+    )
+    return {"authenticated": True}
+
+# "me" shows that access is gated
+@app.get("/api/me")
+def me(session: str | None = Cookie(default=None)):
+    username = get_session_username(session, database_path()) if session else None
+    if username is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return {"username" : username}

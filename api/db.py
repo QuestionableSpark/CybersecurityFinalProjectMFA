@@ -33,8 +33,13 @@ def initialize_database() -> None:
                 used INTEGER NOT NULL DEFAULT 0
             )"""
         )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                expires_at REAL NOT NULL)"""
+        )
         connection.commit()
-
 
 # password_hash will hold a salted, self-describing password hash (e.g. Argon2 PHC),
 # never a plaintext password. No accounts are created by this scaffold.
